@@ -23,7 +23,7 @@ static partial class T
         Func<string> list = () => J.Write(new System.Collections.Generic.Dictionary<string, object> { { "signedIn", pc.S.SignedIn }, { "busy", pc.S.Busy || pc.D.Busy }, { "window", w.IsVisible }, { "quit", quit }, { "rows", pc.D.Rows.Select(r => new System.Collections.Generic.Dictionary<string, object> { { "id", r.Id }, { "title", r.Title }, { "sub", r.Sub }, { "status", r.Status }, { "action", r.Action }, { "made", r.Made }, { "size", r.Size }, { "path", r.File }, { "cloud", r.Cloud }, { "until", r.Until }, { "upload", r.Upload }, { "picture", r.Thumb == null ? 0 : r.Thumb.Length }, { "sha256", r.File != null && r.State == State.Saved ? Hash(r.File) : null } }).ToArray() } });
         Func<HttpListenerRequest, string> act = q =>
         {
-            var a = new System.Collections.Specialized.NameValueCollection(); foreach (var x in q.RawUrl.Split('?').Skip(1).SelectMany(x => x.Split('&'))) { var kv = x.Split(new[] { '=' }, 2); a[kv[0]] = kv.Length < 2 ? "" : Uri.UnescapeDataString(kv[1].Replace('+', ' ')); } // QueryString reads it as if it were not UTF-8 Func<Row> row = () => pc.D.Rows.Single(r => r.Id == a["id"]);
+            var a = new System.Collections.Specialized.NameValueCollection(); foreach (var x in q.RawUrl.Split('?').Skip(1).SelectMany(x => x.Split('&'))) { var kv = x.Split(new[] { '=' }, 2); a[kv[0]] = kv.Length < 2 ? "" : Uri.UnescapeDataString(kv[1].Replace('+', ' ')); } /* QueryString reads it as if it were not UTF-8 */ Func<Row> row = () => pc.D.Rows.Single(r => r.Id == a["id"]);
             switch (q.Url.AbsolutePath)
             {
                 case "/": break;
