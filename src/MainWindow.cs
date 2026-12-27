@@ -205,12 +205,12 @@ namespace VidDown
             bool on = sharing.SignedIn, asking = sharing.SigningIn; Nothing(); var about = sharing.Problem ?? (asking ? "My Apps is asking you now." : sharing.HasMyApps ? "Your videos, on all your devices." : "Sharing needs My Apps on this PC."); if (on != known) { Get<TextBlock>("SpaceText").Text = "\u2026"; Get<ProgressBar>("SpaceBar").Value = 0; }
             Get<TextBlock>("WelcomeText").Text = about; Get<TextBlock>("SignInText").Text = asking ? "Cancel" : sharing.HasMyApps ? "Sign in with My Apps" : "Get My Apps"; AutomationProperties.SetName(B("SignIn"), Get<TextBlock>("SignInText").Text);
             Get<TextBlock>("Who").Text = on ? sharing.Name : "My Apps"; Get<TextBlock>("Mail").Text = on ? sharing.Email : about; B("Account").Content = on ? "Sign out" : asking ? "Cancel" : sharing.HasMyApps ? "Sign in" : "Get";
-            Show(Get<object>("Badge"), on); Get<TextBlock>("Letter").Text = on && sharing.Name != "" ? System.Globalization.StringInfo.GetNextTextElement(sharing.Name).ToUpper() : ""; Show(Get<object>("ShareCard"), on); Show(Get<object>("SpaceCard"), on);
+            Show(Get<object>("Badge"), on); Get<TextBlock>("Letter").Text = on && sharing.Name != "" ? System.Globalization.StringInfo.GetNextTextElement(sharing.Name).ToUpper() : ""; Show(Get<object>("ShareCard"), on && sharing.Open); Show(Get<object>("SpaceCard"), on && sharing.Open);
             if (on && !known && Get<Grid>("SettingsPage").IsVisible) Space(); known = on;
         }
         async void Space()
         {
-            var s = await sharing.Space(); if (!sharing.SignedIn) return; const double gb = 1 << 30; if (s == null) { Get<TextBlock>("SpaceText").Text = "Can't connect now"; return; }
+            var s = await sharing.Space(); if (!sharing.SignedIn || !sharing.Open) return; const double gb = 1 << 30; if (s == null) { Get<TextBlock>("SpaceText").Text = "Can't connect now"; return; }
             Get<TextBlock>("SpaceText").Text = (s.Used / gb).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " of " + (s.Limit / gb).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " GB"; Get<ProgressBar>("SpaceBar").Value = s.Limit > 0 ? Math.Min(1, (double)s.Used / s.Limit) : 0;
         }
 

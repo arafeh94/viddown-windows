@@ -53,7 +53,7 @@ namespace VidDown
         /// <summary>Other options are for the tests: another server and a stand-in for My Apps.</summary>
         public Sharing(Downloads downloads, Library library, string data, CloudOptions options)
         {
-            this.downloads = downloads; this.library = library; ui = Dispatcher.CurrentDispatcher; incoming = Path.Combine(data, "incoming");
+            this.downloads = downloads; this.library = library; ui = Dispatcher.CurrentDispatcher; Open = true; incoming = Path.Combine(data, "incoming");
             options.Package = Package; options.Folder = Path.Combine(data, "sync"); options.Log = Note; cloud = new Cloud(options);
             // Received only counts when this returns, so it waits for the window's thread. When VidDown is closing it throws, and they come again.
             cloud.Changed += list => ui.Invoke(new Action(() => { foreach (var c in list) Receive(c); library.Save(downloads.Rows); }));
@@ -68,7 +68,7 @@ namespace VidDown
             if (!cloud.IsSignedIn) Forget(); // signed out just before VidDown was closed the last time
             var known = new HashSet<string>(downloads.Rows.Where(r => r.State == State.Away).Select(r => r.Cloud));
             if (Directory.Exists(incoming)) foreach (var f in Directory.GetFiles(incoming)) if (!f.EndsWith(".part", StringComparison.Ordinal) || !known.Contains(Path.GetFileName(f).Split('.')[0])) Erase(f);
-            cloud.Start(); minute.Start(); Tick();
+            cloud.Start(); minute.Start(); Tick(); if (cloud.IsSignedIn) Look();
         }
         public void Dispose() { closed = true; minute.Stop(); if (signingIn != null) signingIn.Cancel(); cloud.Dispose(); }
 
@@ -91,7 +91,7 @@ namespace VidDown
         public async Task SignIn()
         {
             if (signingIn != null) { signingIn.Cancel(); return; } Problem = null; signingIn = new CancellationTokenSource(); Changed();
-            try { if (cloud.HasMyApps) await cloud.SignIn(signingIn.Token); else await cloud.OpenMyApps(); }
+            try { if (cloud.HasMyApps) { await cloud.SignIn(signingIn.Token); Open = true; Look(); } else await cloud.OpenMyApps(); }
             catch (OperationCanceledException) { }
             catch (CloudException e) { Note(e); if (e.Code != "cancelled") Problem = e.Message; }
             catch (System.ComponentModel.Win32Exception e) { Log.Write(e); Problem = "My Apps didn't open. Try again."; }
@@ -108,6 +108,11 @@ namespace VidDown
         }
         void Save() { library.Save(downloads.Rows); library.SaveShared(); }
 
+        /// <summary>False when the server keeps no files for this account. Asked again at the next start or sign-in.</summary>
+        public bool Open { get; private set; }
+        async void Look() { await Space(); }
+        void Close() { if (!Open) return; Open = false; foreach (var r in downloads.Rows) if (r.Upload != null) { r.Upload = null; r.Sending = null; } library.Save(downloads.Rows); Changed(); }
+
         /// <summary>"Share to my devices" in Settings.</summary>
         public bool On
         {
@@ -115,14 +120,14 @@ namespace VidDown
             set { library.Settings["share"] = value; library.SaveSettings(); if (!value) foreach (var r in downloads.Rows) if (r.Upload != null) StopUpload(r); }
         }
         /// <summary>Null when it isn't known now.</summary>
-        public async Task<CloudSpace> Space() { try { return await cloud.GetSpace(); } catch (CloudException e) { Note(e); return null; } catch (OperationCanceledException) { return null; } }
+        public async Task<CloudSpace> Space() { try { return await cloud.GetSpace(); } catch (CloudException e) { Note(e); if (e.Code == "no-files") Close(); return null; } catch (OperationCanceledException) { return null; } }
 
         /// <summary>Something is on its way that should end before VidDown does. Without a connection this is over after about a minute, and it goes on the next time.</summary>
         public bool Busy { get { return going != null || removing || (cloud.IsSignedIn && cloud.NotSent > 0 && (cloud.Status == CloudStatus.UpToDate || cloud.Status == CloudStatus.Connecting)); } }
 
         // ---- From this PC to the others
 
-        void Share(Row r) { if (!cloud.IsSignedIn || !On) return; r.Upload = Cloud.NewFileId(); library.Save(downloads.Rows); Pump(); }
+        void Share(Row r) { if (!cloud.IsSignedIn || !Open || !On) return; r.Upload = Cloud.NewFileId(); library.Save(downloads.Rows); Pump(); }
 
         /// <summary>Sends the next one. The id is kept on the disk before anything is sent, so after a break, or the next time VidDown runs, the same upload goes on.</summary>
         async void Pump()
@@ -137,7 +142,8 @@ namespace VidDown
             {
                 if (f != null) Shared(r, f);
                 else if (code == "file-too-big") { r.Upload = null; r.Note = "On this PC, too big to share"; }
-                else if (code == "no-files" || !File.Exists(r.File)) r.Upload = null;
+                else if (code == "no-files") Close();
+                else if (!File.Exists(r.File)) r.Upload = null;
                 else if ((code == "gone" || code == "changed" || code == "id-used") && fresh++ < 3) r.Upload = Cloud.NewFileId();
                 else next = DateTime.UtcNow.AddMinutes(code == "offline" || code == "stopped" ? 1 : 60);
             }
@@ -226,7 +232,7 @@ namespace VidDown
             {
                 r.State = State.Away; // what has arrived stays for the next try
                 if (code == "gone") { cloud.Delete(Item.Prefix + r.Id); Unlink(r); }
-                else r.Note = code == "offline" || code == "files-off" || code == "stopped" ? "Can't connect. Try again" : code == "day-full" ? "Enough for today. Try tomorrow" : code == "disk" ? "Can't save it in the folder" : "It didn't work. Try later";
+                else r.Note = code == "offline" || code == "files-off" || code == "stopped" ? "Can't connect. Try again" : code == "day-full" ? "Enough for today. Try tomorrow" : code == "disk" ? "Can't save it in the folder" : code == "no-files" ? "Can't be downloaded now" : "It didn't work. Try later";
             }
             library.Save(downloads.Rows);
         }
