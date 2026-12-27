@@ -57,10 +57,10 @@ namespace VidDown
             downloads.Rows.CollectionChanged += (s, e) => { if (e.Action != NotifyCollectionChangedAction.Move) Nothing(); }; sharing.Changed += Account; Account();
             downloads.Looked += s => { if (s == session) Draw(); };
 
-            B("SignIn").Click += async delegate { await sharing.SignIn(); }; B("Account").Click += async delegate { if (!sharing.SignedIn) await sharing.SignIn(); else { B("Account").IsEnabled = false; try { await sharing.SignOut(); } finally { B("Account").IsEnabled = true; } } };
+            B("SignIn").Click += async delegate { await sharing.SignIn(); }; B("Join").Click += async delegate { await sharing.SignIn(); }; B("Account").Click += async delegate { if (!sharing.SignedIn) await sharing.SignIn(); else { B("Account").IsEnabled = false; try { await sharing.SignOut(); } finally { B("Account").IsEnabled = true; } } };
             Get<CheckBox>("Share").IsChecked = sharing.On; Get<CheckBox>("Share").Click += delegate { sharing.On = Get<CheckBox>("Share").IsChecked == true; };
             B("Change").Click += delegate { Change(); }; B("Update").Click += async delegate { await Update(); }; B("Licences").Click += delegate { OpenFile(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "COMPONENTS.txt")); };
-            Get<TextBlock>("AppVersion").Text = "Version " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2); Place();
+            Get<TextBlock>("AppVersion").Text = "Version " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3); Place();
         }
 
         // ---- The window
@@ -198,13 +198,14 @@ namespace VidDown
 
         // ---- The account
 
-        void Nothing() { var none = downloads.Rows.Count == 0; Show(Get<object>("Empty"), none && sharing.SignedIn); Show(Get<object>("Welcome"), none && !sharing.SignedIn); }
+        void Nothing() { var none = downloads.Rows.Count == 0; Show(Get<object>("Empty"), none && sharing.SignedIn); Show(Get<object>("Welcome"), none && !sharing.SignedIn); Show(Get<object>("Invite"), !none && !sharing.SignedIn && sharing.Open); }
         bool known;
         void Account()
         {
             bool on = sharing.SignedIn, asking = sharing.SigningIn; Nothing(); var about = sharing.Problem ?? (asking ? "My Apps is asking you now." : sharing.HasMyApps ? "Your videos, on all your devices." : "Sharing needs My Apps on this PC."); if (on != known) { Get<TextBlock>("SpaceText").Text = "\u2026"; Get<ProgressBar>("SpaceBar").Value = 0; }
             Get<TextBlock>("WelcomeText").Text = about; Get<TextBlock>("SignInText").Text = asking ? "Cancel" : sharing.HasMyApps ? "Sign in with My Apps" : "Get My Apps"; AutomationProperties.SetName(B("SignIn"), Get<TextBlock>("SignInText").Text);
             Get<TextBlock>("Who").Text = on ? sharing.Name : "My Apps"; Get<TextBlock>("Mail").Text = on ? sharing.Email : about; B("Account").Content = on ? "Sign out" : asking ? "Cancel" : sharing.HasMyApps ? "Sign in" : "Get";
+            Get<TextBlock>("InviteText").Text = sharing.Problem ?? (asking ? about : "See the videos from your phone"); if (!on) B("Join").Content = B("Account").Content;
             Show(Get<object>("Badge"), on); Get<TextBlock>("Letter").Text = on && sharing.Name != "" ? System.Globalization.StringInfo.GetNextTextElement(sharing.Name).ToUpper() : ""; Show(Get<object>("ShareCard"), on && sharing.Open); Show(Get<object>("SpaceCard"), on && sharing.Open);
             if (on && !known && Get<Grid>("SettingsPage").IsVisible) Space(); known = on;
         }

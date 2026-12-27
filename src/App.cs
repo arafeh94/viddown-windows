@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("VidDown")]
 [assembly: AssemblyProduct("VidDown")]
 [assembly: AssemblyDescription("Save videos from their links")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace VidDown
 {

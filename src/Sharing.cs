@@ -45,7 +45,7 @@ namespace VidDown
     {
         const string Package = "com.arafeh.downloader"; public const long Day = 86400000; const int Days = 7;
         readonly Downloads downloads; readonly Library library; readonly Cloud cloud; readonly Dispatcher ui; readonly string incoming; readonly DispatcherTimer minute;
-        CancellationTokenSource signingIn, sending; Row going; bool removing, closed; DateTime next; int fresh;
+        CancellationTokenSource signingIn, sending; Row going; bool removing, closed, asking; DateTime next, asked; int fresh; long biggest = long.MaxValue;
 
         /// <summary>The account, or what is known about it, has changed.</summary>
         public event Action Changed = delegate { };
@@ -53,12 +53,12 @@ namespace VidDown
         /// <summary>Other options are for the tests: another server and a stand-in for My Apps.</summary>
         public Sharing(Downloads downloads, Library library, string data, CloudOptions options)
         {
-            this.downloads = downloads; this.library = library; ui = Dispatcher.CurrentDispatcher; Open = true; incoming = Path.Combine(data, "incoming");
+            this.downloads = downloads; this.library = library; ui = Dispatcher.CurrentDispatcher; Open = !library.Settings.Yes("closed"); if (library.Settings.Number("biggest") > 0) biggest = (long)library.Settings.Number("biggest"); incoming = Path.Combine(data, "incoming");
             options.Package = Package; options.Folder = Path.Combine(data, "sync"); options.Log = Note; cloud = new Cloud(options);
             // Received only counts when this returns, so it waits for the window's thread. When VidDown is closing it throws, and they come again.
             cloud.Changed += list => ui.Invoke(new Action(() => { foreach (var c in list) Receive(c); library.Save(downloads.Rows); }));
             cloud.SendEverything += () => { List<CloudChange> all = null; ui.Invoke(new Action(() => all = downloads.Rows.Where(r => r.Cloud != null && r.Until > Words.Now()).Select(r => new CloudChange { Id = Item.Prefix + r.Id, Text = Item.Write(r), ChangedAt = Time(r.Stamp > 0 ? r.Stamp : r.Made) }).ToList())); cloud.Save(all); };
-            cloud.SignedOut += () => Later(() => { Forget(); Changed(); }); cloud.StatusChanged += s => Later(() => { if (s == CloudStatus.UpToDate) { next = default(DateTime); Pump(); } Changed(); });
+            cloud.SignedOut += () => Later(() => { Forget(); Changed(); }); cloud.StatusChanged += s => Later(() => { if (s == CloudStatus.UpToDate) { next = default(DateTime); if (biggest == long.MaxValue) Look(); Pump(); } Changed(); });
             downloads.Finished += Share; downloads.Left += r => { if (r.Upload != null) StopUpload(r); };
             minute = new DispatcherTimer(DispatcherPriority.Background, ui) { Interval = TimeSpan.FromMinutes(1) }; minute.Tick += delegate { Tick(); };
         }
@@ -68,7 +68,7 @@ namespace VidDown
             if (!cloud.IsSignedIn) Forget(); // signed out just before VidDown was closed the last time
             var known = new HashSet<string>(downloads.Rows.Where(r => r.State == State.Away).Select(r => r.Cloud));
             if (Directory.Exists(incoming)) foreach (var f in Directory.GetFiles(incoming)) if (!f.EndsWith(".part", StringComparison.Ordinal) || !known.Contains(Path.GetFileName(f).Split('.')[0])) Erase(f);
-            cloud.Start(); minute.Start(); Tick(); if (cloud.IsSignedIn) Look();
+            cloud.Start(); minute.Start(); Tick(); Look(); Mark();
         }
         public void Dispose() { closed = true; minute.Stop(); if (signingIn != null) signingIn.Cancel(); cloud.Dispose(); }
 
@@ -91,7 +91,7 @@ namespace VidDown
         public async Task SignIn()
         {
             if (signingIn != null) { signingIn.Cancel(); return; } Problem = null; signingIn = new CancellationTokenSource(); Changed();
-            try { if (cloud.HasMyApps) { await cloud.SignIn(signingIn.Token); Open = true; Look(); } else await cloud.OpenMyApps(); }
+            try { if (cloud.HasMyApps) { await cloud.SignIn(signingIn.Token); biggest = long.MaxValue; SetOpen(true); Look(); } else await cloud.OpenMyApps(); }
             catch (OperationCanceledException) { }
             catch (CloudException e) { Note(e); if (e.Code != "cancelled") Problem = e.Message; }
             catch (System.ComponentModel.Win32Exception e) { Log.Write(e); Problem = "My Apps didn't open. Try again."; }
@@ -102,7 +102,8 @@ namespace VidDown
         /// <summary>Nothing of one account may get into another: the others' videos go, and those on this PC are only here again.</summary>
         void Forget()
         {
-            foreach (var r in downloads.Rows.ToList()) { if (r.Upload != null) { r.Upload = null; r.Sending = null; } Unlink(r); }
+            foreach (var r in downloads.Rows.ToList()) { if (r.Upload != null) { r.Upload = null; r.Sending = null; } r.Refused = false; Unlink(r); }
+            biggest = long.MaxValue; library.Settings.Remove("biggest"); library.SaveSettings(); Mark();
             if (sending != null) sending.Cancel(); library.Ended.Clear(); library.Unwanted.Clear(); library.Unlink(); Save();
             if (Directory.Exists(incoming)) foreach (var f in Directory.GetFiles(incoming)) Erase(f);
         }
@@ -110,24 +111,42 @@ namespace VidDown
 
         /// <summary>False when the server keeps no files for this account. Asked again at the next start or sign-in.</summary>
         public bool Open { get; private set; }
-        async void Look() { await Space(); }
-        void Close() { if (!Open) return; Open = false; foreach (var r in downloads.Rows) if (r.Upload != null) { r.Upload = null; r.Sending = null; } library.Save(downloads.Rows); Changed(); }
+        void SetOpen(bool open) { Open = open; library.Settings["closed"] = !open; library.SaveSettings(); }
+        /// <summary>Asks what the server takes now: at the start, after signing in, every quarter of an hour, and after it refused one.</summary>
+        async void Look() { if (asking || closed || !cloud.IsSignedIn) return; asking = true; asked = DateTime.UtcNow; try { await Space(); } finally { asking = false; } }
+        /// <summary>Says which videos are over the limit for one file. What waits and is over it is never tried.</summary>
+        void Mark()
+        {
+            var on = cloud.IsSignedIn && Open && On;
+            foreach (var r in downloads.Rows) { if (on && r.Upload != null && r != going && r.Size > biggest) { library.Unwanted.Add(r.Upload); r.Upload = null; } r.TooBig = on && r.State == State.Saved && r.Cloud == null && r.Upload == null && (r.Refused || r.Size > biggest); }
+        }
+        void Close() { if (!Open) return; SetOpen(false); foreach (var r in downloads.Rows) if (r.Upload != null) { r.Upload = null; r.Sending = null; } library.Save(downloads.Rows); Mark(); Changed(); }
 
         /// <summary>"Share to my devices" in Settings.</summary>
         public bool On
         {
             get { return !library.Settings.ContainsKey("share") || library.Settings.Yes("share"); }
-            set { library.Settings["share"] = value; library.SaveSettings(); if (!value) foreach (var r in downloads.Rows) if (r.Upload != null) StopUpload(r); }
+            set { library.Settings["share"] = value; library.SaveSettings(); if (!value) foreach (var r in downloads.Rows) if (r.Upload != null) StopUpload(r); Mark(); }
         }
         /// <summary>Null when it isn't known now.</summary>
-        public async Task<CloudSpace> Space() { try { return await cloud.GetSpace(); } catch (CloudException e) { Note(e); if (e.Code == "no-files") Close(); return null; } catch (OperationCanceledException) { return null; } }
+        public async Task<CloudSpace> Space()
+        {
+            try
+            {
+                var s = await cloud.GetSpace(); if (closed || !cloud.IsSignedIn) return s; var most = Math.Min(s.Biggest, s.Limit);
+                if (most > biggest) foreach (var r in downloads.Rows) r.Refused = false;
+                if (most != biggest) { biggest = most; library.Settings["biggest"] = most; library.SaveSettings(); } if (!Open) { SetOpen(true); Changed(); } Mark(); Save(); return s;
+            }
+            catch (CloudException e) { Note(e); if (e.Code == "no-files") Close(); return null; }
+            catch (OperationCanceledException) { return null; }
+        }
 
         /// <summary>Something is on its way that should end before VidDown does. Without a connection this is over after about a minute, and it goes on the next time.</summary>
         public bool Busy { get { return going != null || removing || (cloud.IsSignedIn && cloud.NotSent > 0 && (cloud.Status == CloudStatus.UpToDate || cloud.Status == CloudStatus.Connecting)); } }
 
         // ---- From this PC to the others
 
-        void Share(Row r) { if (!cloud.IsSignedIn || !Open || !On) return; r.Upload = Cloud.NewFileId(); library.Save(downloads.Rows); Pump(); }
+        void Share(Row r) { if (!cloud.IsSignedIn || !Open || !On) return; if (r.Size > biggest) { Mark(); return; } r.Upload = Cloud.NewFileId(); library.Save(downloads.Rows); Pump(); }
 
         /// <summary>Sends the next one. The id is kept on the disk before anything is sent, so after a break, or the next time VidDown runs, the same upload goes on.</summary>
         async void Pump()
@@ -141,7 +160,7 @@ namespace VidDown
             if (still())
             {
                 if (f != null) Shared(r, f);
-                else if (code == "file-too-big") { r.Upload = null; r.Note = "On this PC, too big to share"; }
+                else if (code == "file-too-big") { r.Upload = null; r.Refused = true; Mark(); Look(); }
                 else if (code == "no-files") Close();
                 else if (!File.Exists(r.File)) r.Upload = null;
                 else if ((code == "gone" || code == "changed" || code == "id-used") && fresh++ < 3) r.Upload = Cloud.NewFileId();
@@ -190,7 +209,7 @@ namespace VidDown
         /// <summary>It isn't on the server any more. The line stays only when the video is here.</summary>
         void Unlink(Row r)
         {
-            if (r.Cloud == null) return; if (r.Stop != null) r.Stop.Cancel(); r.Cloud = null; r.Until = 0; r.Tell(); if (r.File == null) { downloads.Rows.Remove(r); library.Drop(r.Id); }
+            if (r.Cloud == null) return; if (r.Stop != null) r.Stop.Cancel(); r.Cloud = null; r.Until = 0; r.Tell(); if (r.File == null) { downloads.Rows.Remove(r); library.Drop(r.Id); } else Mark();
         }
         void End(Row r) { library.Ended[r.Id] = r.Until; Unlink(r); }
 
@@ -200,7 +219,7 @@ namespace VidDown
             var now = Words.Now(); foreach (var r in downloads.Rows.Where(x => x.Cloud != null).ToList()) if (r.Until <= now && !r.Busy) End(r); else r.Tell();
             // Another device's clock may be right and this one ahead, so the line of all devices goes only a day later.
             if (cloud.IsSignedIn) foreach (var o in library.Ended.Where(e => e.Value + Day < now).ToList()) { cloud.Delete(Item.Prefix + o.Key); library.Ended.Remove(o.Key); }
-            Save(); Pump();
+            Save(); if (DateTime.UtcNow - asked > TimeSpan.FromMinutes(15)) Look(); Pump();
         }
 
         static string Extension(string type)

@@ -52,7 +52,7 @@
         </StackPanel>
 
         <Grid x:Name="Home" Grid.Row="1" Margin="0,12,0,0">
-            <Grid.RowDefinitions><RowDefinition Height="40" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="40" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
             <Grid Margin="24,0">
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
                 <Border x:Name="Field" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Bd}" BorderThickness="1" CornerRadius="6">
@@ -102,9 +102,11 @@
                 </Grid>
             </Border>
 
-            <ListBox x:Name="Rows" Grid.Row="2" Style="{StaticResource List}" Margin="0,20,0,0" Padding="24,0" ItemTemplate="{StaticResource Row}" ItemContainerStyle="{StaticResource Item}" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Videos" />
-            <StackPanel x:Name="Empty" Grid.Row="2" VerticalAlignment="Center" Margin="0,0,0,70"><Control Style="{StaticResource Icon}" Tag="{StaticResource i-link}" Foreground="{DynamicResource F3}" FontSize="56" BorderThickness="1.3" /><TextBlock Text="Your videos show up here." FontSize="15" Foreground="{DynamicResource F2}" HorizontalAlignment="Center" Margin="0,14,0,0" /></StackPanel>
-            <StackPanel x:Name="Welcome" Grid.Row="2" VerticalAlignment="Center" Margin="0,0,0,54" Visibility="Collapsed"><Control Style="{StaticResource Icon}" Tag="{StaticResource i-cloud}" Foreground="{DynamicResource F3}" FontSize="56" BorderThickness="1.3" /><TextBlock x:Name="WelcomeText" FontSize="15" Foreground="{DynamicResource F2}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="24,12,24,18" AutomationProperties.LiveSetting="Polite" />
+            <!-- Signed out, with videos in the list. It takes 12 of the 20 above the list, so the next line comes 8 below, as between lines -->
+            <Border x:Name="Invite" Grid.Row="2" Style="{StaticResource Box}" Height="NaN" MinHeight="44" Margin="24,20,24,-12" Padding="19,4,7,4" Visibility="Collapsed"><DockPanel><Button x:Name="Join" DockPanel.Dock="Right" Style="{StaticResource Text}" Margin="12,0,0,0" /><TextBlock x:Name="InviteText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" /></DockPanel></Border>
+            <ListBox x:Name="Rows" Grid.Row="3" Style="{StaticResource List}" Margin="0,20,0,0" Padding="24,0" ItemTemplate="{StaticResource Row}" ItemContainerStyle="{StaticResource Item}" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Videos" />
+            <StackPanel x:Name="Empty" Grid.Row="3" VerticalAlignment="Center" Margin="0,0,0,70"><Control Style="{StaticResource Icon}" Tag="{StaticResource i-link}" Foreground="{DynamicResource F3}" FontSize="56" BorderThickness="1.3" /><TextBlock Text="Your videos show up here." FontSize="15" Foreground="{DynamicResource F2}" HorizontalAlignment="Center" Margin="0,14,0,0" /></StackPanel>
+            <StackPanel x:Name="Welcome" Grid.Row="3" VerticalAlignment="Center" Margin="0,0,0,54" Visibility="Collapsed"><Control Style="{StaticResource Icon}" Tag="{StaticResource i-cloud}" Foreground="{DynamicResource F3}" FontSize="56" BorderThickness="1.3" /><TextBlock x:Name="WelcomeText" FontSize="15" Foreground="{DynamicResource F2}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="24,12,24,18" AutomationProperties.LiveSetting="Polite" />
                 <Button x:Name="SignIn" Style="{StaticResource Main}" Height="36" Padding="12,0,20,0" HorizontalAlignment="Center"><StackPanel Orientation="Horizontal"><Border Width="18" Height="18" CornerRadius="4" Background="#D9D5E3" Margin="0,0,12,0"><Canvas Width="18" Height="18"><Path Data="M9 3.500L13.800 6.200 9 9 4.200 6.200z" Fill="#A5A0DD" /><Path Data="M4.200 6.200L9 9V14.500L4.200 11.800z" Fill="#5B8DDB" /><Path Data="M13.800 6.200L9 9V14.500L13.800 11.800z" Fill="#E9BE63" /></Canvas></Border><TextBlock x:Name="SignInText" VerticalAlignment="Center" /></StackPanel></Button></StackPanel>
         </Grid>
 
