@@ -19,6 +19,10 @@ namespace VidDown
             DwmSetWindowAttribute(hwnd, 20, ref on, 4); DwmSetWindowAttribute(hwnd, 33, ref round, 4); DwmSetWindowAttribute(hwnd, 34, ref color, 4);
         }
 
+        [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int what, uint dpi);
+        /// <summary>How far a maximized window goes over the edge of its screen.</summary>
+        public static double Over(double dpi) { return (GetSystemMetricsForDpi(32, (uint)dpi) + GetSystemMetricsForDpi(92, (uint)dpi)) * 96 / dpi; }
+
         public static void ShowInFolder(string file)
         {
             IntPtr item; uint got; if (SHParseDisplayName(file, IntPtr.Zero, out item, 0, out got) != 0) return;

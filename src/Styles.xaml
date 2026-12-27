@@ -107,6 +107,15 @@
         </ControlTemplate></Setter.Value></Setter>
     </Style>
 
+    <!-- On or off -->
+    <Style x:Key="Toggle" TargetType="CheckBox">
+        <Setter Property="Cursor" Value="Hand" /><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+            <Grid Width="48" Height="36" Background="Transparent"><Border x:Name="B" Width="40" Height="20" CornerRadius="10" Background="{DynamicResource Line}" BorderThickness="1" BorderBrush="{DynamicResource F3}" /><Ellipse x:Name="I" Width="12" Height="12" Fill="{DynamicResource F3}" HorizontalAlignment="Left" Margin="8,0,0,0" /></Grid>
+            <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Ac}" /><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Ac}" /><Setter TargetName="I" Property="Fill" Value="{DynamicResource On}" /><Setter TargetName="I" Property="Margin" Value="28,0,0,0" /></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="8" /><Setter Property="MinWidth" Value="8" /><Setter Property="Focusable" Value="False" />
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">

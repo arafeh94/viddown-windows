@@ -35,7 +35,7 @@ for ($i = 0; $i -lt $sizes.Count; $i++) { $d = $sizes[$i] % 256; $w.Write([byte]
 foreach ($p in $pngs) { $w.Write($p) }; $w.Close()
 
 $csc = @('-nologo', '-codepage:65001', '-target:winexe', '-platform:anycpu', '-optimize+', '-langversion:5', '-warnaserror+', "-out:$dist\VidDown.exe", "-win32manifest:$src\app.manifest", "-win32icon:$bin\VidDown.ico",
-    "-r:$wpf\PresentationCore.dll", "-r:$wpf\PresentationFramework.dll", "-r:$wpf\WindowsBase.dll", "-r:$fw\System.Xaml.dll", '-r:System.dll', '-r:System.Core.dll', '-r:System.Web.Extensions.dll', '-r:Microsoft.VisualBasic.dll',
+    "-r:$wpf\PresentationCore.dll", "-r:$wpf\PresentationFramework.dll", "-r:$wpf\WindowsBase.dll", "-r:$fw\System.Xaml.dll", '-r:System.dll', '-r:System.Core.dll', '-r:System.Web.Extensions.dll', '-r:System.Security.dll', '-r:Microsoft.VisualBasic.dll',
     "-resource:$src\Window.xaml,Window.xaml", "-resource:$src\Styles.xaml,Styles.xaml", "-resource:$bin\Icon.png,Icon.png") + (Get-ChildItem "$src\*.cs" | ForEach-Object FullName)
 & "$fw\csc.exe" @csc; if ($LASTEXITCODE) { throw 'Build failed' }
 Copy-Item "$root\LICENSE", "$root\COMPONENTS.txt" $dist

@@ -22,7 +22,7 @@ namespace VidDown
     /// <summary>The one window. Its layout is in Window.xaml; this fills it in and answers the buttons and keys.</summary>
     public sealed class MainWindow
     {
-        public readonly Window Window; readonly Downloads downloads; readonly Library library; readonly Engine engine; Session session; bool drawing, updating; string updateNote;
+        public readonly Window Window; readonly Downloads downloads; readonly Library library; readonly Engine engine; readonly Sharing sharing; Session session; bool drawing, updating; string updateNote;
         /// <summary>Opens a file, a folder or a text. The tests put their own in place.</summary>
         public Action<string> OpenFile = f => { using (Process.Start(new ProcessStartInfo(f) { UseShellExecute = true })) { } };
         public Action<string> ShowInFolder = Native.ShowInFolder;
@@ -34,15 +34,15 @@ namespace VidDown
 
         public static object LoadXaml(string name) { using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) return XamlReader.Load(s); }
 
-        public MainWindow(Downloads downloads, Library library, Engine engine)
+        public MainWindow(Downloads downloads, Library library, Engine engine, Sharing sharing)
         {
-            this.downloads = downloads; this.library = library; this.engine = engine; Window = (Window)LoadXaml("Window.xaml");
+            this.downloads = downloads; this.library = library; this.engine = engine; this.sharing = sharing; Window = (Window)LoadXaml("Window.xaml");
             address = Get<TextBox>("Address"); rows = Get<ListBox>("Rows"); picks = Get<ListBox>("Picks"); panel = Get<Border>("Panel");
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Icon.png")) Get<Image>("Logo").Source = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
 
             B("Down").Click += delegate { Window.WindowState = WindowState.Minimized; }; B("Exit").Click += delegate { Window.Close(); };
             B("Max").Click += delegate { Window.WindowState = Window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; };
-            Window.StateChanged += delegate { Fit(); }; Window.SourceInitialized += delegate { Colour(); }; Window.PreviewKeyDown += Keys; Window.Activated += delegate { downloads.Refresh(); };
+            Window.StateChanged += delegate { Fit(); }; Window.DpiChanged += delegate { Fit(); }; Window.SourceInitialized += delegate { Colour(); }; Window.PreviewKeyDown += Keys; Window.Activated += delegate { downloads.Refresh(); };
 
             address.TextChanged += delegate { Typed(); }; address.GotKeyboardFocus += delegate { Edge(); }; address.LostKeyboardFocus += delegate { Edge(); };
             B("Paste").Click += delegate { Paste(); }; B("Clear").Click += delegate { CloseSession(); address.Focus(); }; B("Gear").Click += delegate { Settings(true); }; B("Back").Click += delegate { Settings(false); };
@@ -54,9 +54,11 @@ namespace VidDown
 
             rows.ItemsSource = downloads.Rows; rows.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => { var r = Of(e.OriginalSource); if (r != null) Act(r); }));
             rows.PreviewMouseRightButtonDown += (s, e) => { var r = Of(e.OriginalSource); if (r != null) rows.SelectedItem = r; }; rows.ContextMenu = new ContextMenu(); rows.ContextMenuOpening += Menu;
-            downloads.Rows.CollectionChanged += (s, e) => { if (e.Action != NotifyCollectionChangedAction.Move) Show(Get<object>("Empty"), downloads.Rows.Count == 0); }; Show(Get<object>("Empty"), downloads.Rows.Count == 0);
+            downloads.Rows.CollectionChanged += (s, e) => { if (e.Action != NotifyCollectionChangedAction.Move) Nothing(); }; sharing.Changed += Account; Account();
             downloads.Looked += s => { if (s == session) Draw(); };
 
+            B("SignIn").Click += async delegate { await sharing.SignIn(); }; B("Account").Click += async delegate { if (!sharing.SignedIn) await sharing.SignIn(); else { B("Account").IsEnabled = false; try { await sharing.SignOut(); } finally { B("Account").IsEnabled = true; } } };
+            Get<CheckBox>("Share").IsChecked = sharing.On; Get<CheckBox>("Share").Click += delegate { sharing.On = Get<CheckBox>("Share").IsChecked == true; };
             B("Change").Click += delegate { Change(); }; B("Update").Click += async delegate { await Update(); }; B("Licences").Click += delegate { OpenFile(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "COMPONENTS.txt")); };
             Get<TextBlock>("AppVersion").Text = "Version " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2); Place();
         }
@@ -66,7 +68,7 @@ namespace VidDown
         public void Colour() { var h = new WindowInteropHelper(Window).Handle; if (h != IntPtr.Zero) Native.Frame(h, Theme.Dark, ((SolidColorBrush)Window.FindResource("Edge")).Color); }
         void Fit()
         {
-            var big = Window.WindowState == WindowState.Maximized; Get<Grid>("Root").Margin = new Thickness(big ? SystemParameters.WindowResizeBorderThickness.Left + SystemParameters.FixedFrameVerticalBorderWidth + 1 : 0); // a maximized window goes over the edges of the screen
+            var big = Window.WindowState == WindowState.Maximized; Get<Grid>("Root").Margin = new Thickness(big ? Native.Over(VisualTreeHelper.GetDpi(Window).PixelsPerInchX) : 0); // a maximized window goes over the edges of the screen
             B("Max").Tag = Geometry.Parse(big ? "M.5 2.5H7.5V9.5H.5zM2.5 2.5V.5H9.5V7.5H7.5" : "M.5 .5H9.5V9.5H.5z"); AutomationProperties.SetName(B("Max"), big ? "Restore" : "Maximize");
         }
         void Place()
@@ -177,7 +179,7 @@ namespace VidDown
         // ---- The list
 
         static Row Of(object source) { var e = source as FrameworkElement; return e == null ? null : e.DataContext as Row; }
-        void Act(Row r) { if (r.Busy) downloads.Cancel(r); else if (r.State == State.Failed) downloads.Retry(r); else OpenRow(r); }
+        void Act(Row r) { if (r.Busy) downloads.Cancel(r); else if (r.State == State.Failed) downloads.Retry(r); else if (r.State == State.Away) sharing.Download(r); else OpenRow(r); }
         void OpenRow(Row r)
         {
             if (!File.Exists(r.File)) { downloads.Refresh(); if (downloads.Rows.Contains(r)) r.Note = "The folder isn't there now"; return; }
@@ -190,7 +192,26 @@ namespace VidDown
             Action<string, string, Action, bool> item = (text, icon, what, bad) => { var i = new MenuItem { Header = text, Tag = Window.FindResource("i-" + icon) }; if (bad) i.SetResourceReference(Control.ForegroundProperty, "Bad"); i.Click += delegate { what(); }; m.Items.Add(i); };
             if (r.Busy) item("Cancel", "close", () => downloads.Cancel(r), false);
             else if (r.State == State.Failed) { item("Retry", "retry", () => downloads.Retry(r), false); item("Remove", "close", () => downloads.Remove(r), false); }
-            else { item("Open", "play", () => OpenRow(r), false); item("Show in folder", "folder", () => ShowInFolder(r.File), false); item("Delete here", "bin", () => downloads.DeleteHere(r), true); }
+            else if (r.State == State.Away) { item("Download", "cloud", () => sharing.Download(r), false); item("Stop sharing", "unshare", () => sharing.Stop(r), false); }
+            else { item("Open", "play", () => OpenRow(r), false); item("Show in folder", "folder", () => ShowInFolder(r.File), false); if (r.Cloud != null || r.Upload != null) item("Stop sharing", "unshare", () => sharing.Stop(r), false); item("Delete here", "bin", () => downloads.DeleteHere(r), true); }
+        }
+
+        // ---- The account
+
+        void Nothing() { var none = downloads.Rows.Count == 0; Show(Get<object>("Empty"), none && sharing.SignedIn); Show(Get<object>("Welcome"), none && !sharing.SignedIn); }
+        bool known;
+        void Account()
+        {
+            bool on = sharing.SignedIn, asking = sharing.SigningIn; Nothing(); var about = sharing.Problem ?? (asking ? "My Apps is asking you now." : sharing.HasMyApps ? "Your videos, on all your devices." : "Sharing needs My Apps on this PC."); if (on != known) { Get<TextBlock>("SpaceText").Text = "\u2026"; Get<ProgressBar>("SpaceBar").Value = 0; }
+            Get<TextBlock>("WelcomeText").Text = about; Get<TextBlock>("SignInText").Text = asking ? "Cancel" : sharing.HasMyApps ? "Sign in with My Apps" : "Get My Apps"; AutomationProperties.SetName(B("SignIn"), Get<TextBlock>("SignInText").Text);
+            Get<TextBlock>("Who").Text = on ? sharing.Name : "My Apps"; Get<TextBlock>("Mail").Text = on ? sharing.Email : about; B("Account").Content = on ? "Sign out" : asking ? "Cancel" : sharing.HasMyApps ? "Sign in" : "Get";
+            Show(Get<object>("Badge"), on); Get<TextBlock>("Letter").Text = on && sharing.Name != "" ? System.Globalization.StringInfo.GetNextTextElement(sharing.Name).ToUpper() : ""; Show(Get<object>("ShareCard"), on); Show(Get<object>("SpaceCard"), on);
+            if (on && !known && Get<Grid>("SettingsPage").IsVisible) Space(); known = on;
+        }
+        async void Space()
+        {
+            var s = await sharing.Space(); if (!sharing.SignedIn) return; const double gb = 1 << 30; if (s == null) { Get<TextBlock>("SpaceText").Text = "Can't connect now"; return; }
+            Get<TextBlock>("SpaceText").Text = (s.Used / gb).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " of " + (s.Limit / gb).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " GB"; Get<ProgressBar>("SpaceBar").Value = s.Limit > 0 ? Math.Min(1, (double)s.Used / s.Limit) : 0;
         }
 
         // ---- Settings
@@ -198,7 +219,7 @@ namespace VidDown
         void Settings(bool open)
         {
             Show(Get<object>("SettingsPage"), open); Show(Get<object>("Home"), !open); if (!open) { B("Gear").Focus(); return; }
-            Get<TextBlock>("Where").Text = Short(library.Folder); if (!updating) SupportText(""); B("Back").Focus();
+            Get<TextBlock>("Where").Text = Short(library.Folder); if (sharing.SignedIn) Space(); if (!updating) SupportText(""); B("Back").Focus();
         }
         static string Short(string folder)
         {

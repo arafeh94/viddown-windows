@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("VidDown")]
 [assembly: AssemblyProduct("VidDown")]
 [assembly: AssemblyDescription("Save videos from their links")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace VidDown
 {
@@ -37,16 +37,26 @@ namespace VidDown
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; app.DispatcherUnhandledException += (s, e) => { Log.Write(e.Exception); e.Handled = true; };
             app.Resources.MergedDictionaries.Add((ResourceDictionary)MainWindow.LoadXaml("Styles.xaml")); Theme.Apply(app.Resources);
             var here = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); var library = new Library(data); var engine = new Engine(Path.Combine(here, "engine"), Path.Combine(data, "engine"));
-            var downloads = new Downloads(engine, library, Path.Combine(data, "work"), a => app.Dispatcher.BeginInvoke(a)); var main = new MainWindow(downloads, library, engine); var w = main.Window; var ending = false;
+            var downloads = new Downloads(engine, library, Path.Combine(data, "work"), a => app.Dispatcher.BeginInvoke(a)); var sharing = new Sharing(downloads, library, data, new MyAppsSdk.CloudOptions()); var main = new MainWindow(downloads, library, engine, sharing); var w = main.Window;
 
-            // Closed while something is downloading: the window goes, the downloads are finished first. Opening VidDown again shows it.
-            w.Closing += (s, e) => { main.Remember(); if (!ending && downloads.Busy) { e.Cancel = true; w.Hide(); } }; w.Closed += delegate { app.Shutdown(); };
-            downloads.Idle += delegate { if (!w.IsVisible) app.Shutdown(); }; app.SessionEnding += delegate { ending = true; };
+            var ending = Closing(main, downloads, sharing, app.Shutdown); app.SessionEnding += delegate { ending(); };
 
             UserPreferenceChangedEventHandler colours = (s, e) => { if (e.Category == UserPreferenceCategory.General) app.Dispatcher.BeginInvoke(new Action(() => { Theme.Apply(app.Resources); main.Colour(); })); };
             SystemEvents.UserPreferenceChanged += colours;
             var wait = ThreadPool.RegisterWaitForSingleObject(show, delegate { app.Dispatcher.BeginInvoke(new Action(() => { w.Show(); if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal; w.Activate(); })); }, null, -1, false);
-            try { w.Show(); app.Run(); } finally { SystemEvents.UserPreferenceChanged -= colours; wait.Unregister(null); }
+            try { w.Show(); sharing.Start(); app.Run(); } finally { SystemEvents.UserPreferenceChanged -= colours; wait.Unregister(null); sharing.Dispose(); }
+        }
+
+        /// <summary>
+        /// Closed while something is downloading or going up: the window goes, that is finished first, and then quit is called. Opening VidDown again shows the window.
+        /// Gives what to call when Windows itself is ending.
+        /// </summary>
+        public static Action Closing(MainWindow main, Downloads downloads, Sharing sharing, Action quit)
+        {
+            var w = main.Window; var now = false; var look = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            look.Tick += delegate { if (w.IsVisible) look.Stop(); else if (!downloads.Busy && !sharing.Busy) { look.Stop(); quit(); } };
+            w.Closing += (s, e) => { main.Remember(); if (!now && (downloads.Busy || sharing.Busy)) { e.Cancel = true; w.Hide(); look.Start(); } }; w.Closed += delegate { look.Stop(); quit(); };
+            return () => now = true;
         }
     }
 }

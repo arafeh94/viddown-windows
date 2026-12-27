@@ -1,16 +1,17 @@
 """Tests VidDown for Windows, away from the person at this PC. Run build.ps1 first.
 
-    python test/run.py [--shots folder [--design windows.png]] [--real link ...]
+    python test/run.py [--shots folder [--design windows.png]] [--real link ...] [--share folder of the My Apps project]
 
 Everything happens in a temporary folder. Windows open on a desktop of their own, which nobody sees and which has neither mouse nor keyboard; the test of the window has its own
-clipboard too. The installed VidDown and its data are not touched. --real downloads from the real sites and deletes the files again.
+clipboard too. The installed VidDown and its data are not touched. --real downloads from the real sites and deletes the files again. --share tests the list of all devices with the server of My Apps
+(github.com/arafeh94/myapps, cloud/ with its packages, Node and mysqld), started here with an empty database.
 """
-import argparse, ctypes, os, shutil, subprocess, sys, tempfile
+import argparse, ctypes, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
-o = argparse.ArgumentParser(); o.add_argument("--shots", type=Path); o.add_argument("--design", type=Path); o.add_argument("--real", nargs="+"); o = o.parse_args()
+o = argparse.ArgumentParser(); o.add_argument("--shots", type=Path); o.add_argument("--design", type=Path); o.add_argument("--real", nargs="+"); o.add_argument("--share", type=Path); o = o.parse_args()
 HERE = Path(__file__).resolve().parent; APP = HERE.parent / "dist/VidDown"; FW = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
-work = Path(tempfile.mkdtemp(prefix="viddown-test-")); code = 1
+server = None; work = Path(tempfile.mkdtemp(prefix="viddown-test-")); code = 1
 
 def apart(args, seconds, station=True):
     """Runs a program on a window station of its own, or only on a desktop of its own: there windows really open, but the clipboard is the usual one."""
@@ -33,11 +34,19 @@ def apart(args, seconds, station=True):
 try:
     shutil.copy(APP / "VidDown.exe", work); out = work / "out.txt"
     refs = [f"-r:{FW}/WPF/{x}.dll" for x in ("PresentationCore", "PresentationFramework", "WindowsBase", "UIAutomationProvider", "UIAutomationTypes")] + [f"-r:{FW}/System.Xaml.dll", f"-r:{work}/VidDown.exe"]
-    subprocess.run([FW / "csc.exe", "-nologo", "-codepage:65001", "-langversion:5", f"-out:{work}/test.exe", *refs, HERE / "Test.cs"], check=True)
+    subprocess.run([FW / "csc.exe", "-nologo", "-codepage:65001", "-langversion:5", f"-win32manifest:{HERE.parent}/src/app.manifest", f"-out:{work}/test.exe", *refs, HERE / "Test.cs", HERE / "Share.cs"], check=True)
     if o.shots: o.shots.mkdir(parents=True, exist_ok=True)
     runs = [["real", work, out, APP / "engine", *o.real]] if o.real else [["unit", work, out], ["start", work, out, APP / "VidDown.exe"], ["ui", work, out, *([o.shots.resolve()] if o.shots else []), *([o.design.resolve()] if o.shots and o.design else [])]]
-    code = max(apart([work / "test.exe", *r], 900 if o.real else 120, r[0] != "start") for r in runs)
+    if o.share: # the real server on this PC, with a stand-in for My Apps: docs/files.md of the My Apps project, section 6
+        subprocess.run([sys.executable, o.share / "cloud/test/stand-in/build.py", work / "stand-in"], check=True, stdout=subprocess.DEVNULL)
+        server = subprocess.Popen(["node", o.share / "cloud/test/files-server.js"], stdout=subprocess.PIPE, text=True, env={**os.environ, "PORTS": "0,0"}); at = json.loads(server.stdout.readline() or sys.exit("The server did not start"))
+        runs = [["share", work, out, at["server"], at["control"], work / "stand-in/MyApps.exe", *([o.shots.resolve()] if o.shots else []), *([o.design.resolve()] if o.shots and o.design else [])]]
+    code = max(apart([work / "test.exe", *r], 900 if o.real or o.share else 120, r[0] != "start") for r in runs)
     print(out.read_text(encoding="utf-8") if out.exists() else "The test did not start")
-    if (code or o.real) and (work / "log.txt").exists(): print((work / "log.txt").read_text(encoding="utf-8")[-4000:])
-finally: shutil.rmtree(work, ignore_errors=True)
+    if (code or o.real or o.share) and (work / "log.txt").exists(): print((work / "log.txt").read_text(encoding="utf-8")[-4000:])
+finally:
+    if server:
+        try: print("Server errors:", urllib.request.urlopen(at["control"] + "/errors", timeout=5).read().decode()); urllib.request.urlopen(at["control"] + "/quit", timeout=5).read(); server.wait(30)
+        except Exception: server.kill()
+    shutil.rmtree(work, ignore_errors=True)
 sys.exit(code)

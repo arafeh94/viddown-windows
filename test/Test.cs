@@ -24,7 +24,7 @@ using VidDown;
 /// <summary>A yt-dlp that only pretends.</summary>
 sealed class Pretend : IEngine
 {
-    public readonly List<string> Asked = new List<string>(); public int Now, Most; public volatile bool Hold; public Func<string, string> Error = l => null; public Func<string, byte[]> Pictures = u => null; public double At = .5;
+    public readonly List<string> Asked = new List<string>(); public int Now, Most; public volatile bool Hold; public Func<string, string> Error = l => null; public Func<string, byte[]> Pictures = u => null; public double At = .5; public byte[] Content = Encoding.ASCII.GetBytes("video");
     public Output Run(IEnumerable<string> options, string link, Job job, string dir, Action<string> onLine)
     {
         var o = options.ToList(); var info = o.IndexOf("--load-info-json"); var url = link ?? File.ReadAllText(o[info + 1]); lock (Asked) Asked.Add(string.Join(" ", o) + " -- " + url);
@@ -32,14 +32,14 @@ sealed class Pretend : IEngine
         lock (Asked) Most = Math.Max(Most, ++Now); try
         {
             File.WriteAllText(Path.Combine(dir, "media.mp4.part"), "half"); if (onLine != null) onLine("@h|" + (long)(At * 1e12) + "|1000000000000"); while (Hold && !job.Cancelled) Thread.Sleep(10); if (job.Cancelled) return new Output { Exit = 1, Text = "", Error = "" };
-            File.WriteAllText(Path.Combine(dir, "media." + (o.Contains("-x") ? "m4a" : "mp4")), "video"); return new Output { Exit = 0, Text = "", Error = "" };
+            File.WriteAllBytes(Path.Combine(dir, "media." + (o.Contains("-x") ? "m4a" : "mp4")), Content); return new Output { Exit = 0, Text = "", Error = "" };
         }
         finally { lock (Asked) Now--; }
     }
     public byte[] Picture(string url, Job job, string dir) { return Pictures(url); }
 }
 
-static class T
+static partial class T
 {
     static int passed; static string root; static Dispatcher ui;
     static void Is(string what, object want, object got) { if (!Equals(want, got)) throw new Exception(what + ": expected <" + want + ">, got <" + got + ">"); passed++; }
@@ -56,7 +56,7 @@ static class T
     static int Main(string[] a)
     {
         root = a[1]; ui = Dispatcher.CurrentDispatcher; var log = a[2]; Log.File = Path.Combine(root, "log.txt");
-        try { switch (a[0]) { case "unit": Rules(); Sizes(); Names(); Updates(); Queue(); break; case "ui": Ui(a.Length > 3 ? a[3] : null, a.Length > 4 ? a[4] : null); break; case "start": Start(a[3]); break; case "real": Real(a[3], a.Skip(4).ToArray(), log); break; } File.AppendAllText(log, a[0] + ": " + passed + " checks passed\n"); return 0; }
+        try { switch (a[0]) { case "unit": Rules(); Sizes(); Names(); Updates(); Queue(); break; case "ui": Ui(a.Length > 3 ? a[3] : null, a.Length > 4 ? a[4] : null); break; case "start": Start(a[3]); break; case "share": Share(a[3], a[4], a[5], a.Length > 6 ? a[6] : null, a.Length > 7 ? a[7] : null); break; case "real": Real(a[3], a.Skip(4).ToArray(), log); break; } File.AppendAllText(log, a[0] + ": " + passed + " checks passed\n"); return 0; }
         catch (Exception e) { File.AppendAllText(log, a[0] + " FAILED: " + e + "\n"); return 1; }
     }
 
@@ -133,7 +133,7 @@ static class T
         var e = new Pretend { Hold = true }; Library lib; Directory.CreateDirectory(Path.Combine(root, "queue", "work", "old")); var d = New(e, "queue", out lib); var s = d.Look(Links.Find("https://youtu.be/a https://youtu.be/b https://youtu.be/c https://vm.tiktok.com/d")); d.Looked += x => { };
         Until("all looked up", () => s.Picks.All(p => p.Video != null)); d.Start(s); Is("in the order of the links", "Video a | Video b | Video c | Video d", All(d.Rows.Select(r => r.Title)));
         Until("two run", () => d.Rows.Count(r => r.State == State.Running && r.Done == .5) == 2); Thread.Sleep(100); Turn(); Is("the others wait", 2, d.Rows.Count(r => r.State == State.Waiting));
-        var gone = d.Rows.First(r => r.State == State.Running); d.Cancel(gone); d.Cancel(d.Rows.Last()); Is("off the list", 2, d.Rows.Count); e.Hold = false; var idle = false; d.Idle += () => idle = true; Until("the rest is saved", () => d.Rows.All(r => r.State == State.Saved) && idle); Is("never more than two", 2, e.Most);
+        var gone = d.Rows.First(r => r.State == State.Running); d.Cancel(gone); d.Cancel(d.Rows.Last()); Is("off the list", 2, d.Rows.Count); e.Hold = false; Until("the rest is saved", () => d.Rows.All(r => r.State == State.Saved) && !d.Busy); Is("never more than two", 2, e.Most);
         Is("only those files", 2, Directory.GetFiles(lib.Folder).Length); Until("nothing left behind", () => Clean("queue")); Ok("nothing asked twice", e.Asked.Count(x => x.Contains("-J")) == 4 && e.Asked.Where(x => !x.Contains("-J")).All(x => x.Contains("--load-info-json")));
 
         e.Error = u => "HTTP Error 403: Forbidden"; s = d.Look(Links.Find("https://youtu.be/x")); Until("refused", () => s.Picks[0].Problem == Problem.Refused); e.Error = u => null; d.Again(s); Until("looked up again", () => s.Picks[0].Video != null);
@@ -154,9 +154,16 @@ static class T
         var p = UIElementAutomationPeer.CreatePeerForElement(Button(w, name)); var i = p.GetPattern(PatternInterface.Invoke) as IInvokeProvider; if (i != null) i.Invoke(); else { var s = p.GetPattern(PatternInterface.SelectionItem) as ISelectionItemProvider; if (s != null) s.Select(); else ((IToggleProvider)p.GetPattern(PatternInterface.Toggle)).Toggle(); } Turn();
     }
     static void Key(Window w, Key k) { var on = Keyboard.FocusedElement as UIElement ?? w; var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w), 0, k) { RoutedEvent = Keyboard.PreviewKeyDownEvent }; on.RaiseEvent(e); if (!e.Handled) { e.RoutedEvent = Keyboard.KeyDownEvent; on.RaiseEvent(e); } Turn(); }
-    static void Shot(Window w, string dir, string name)
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr a, IntPtr b);
+    /// <summary>What a right click on a line does. WPF only makes this event itself, from the real mouse.</summary>
+    static List<MenuItem> Menu(ListBox rows, int n)
     {
-        if (dir == null) return; Turn(); Thread.Sleep(150); Turn(); var g = (FrameworkElement)w.Content; var b = new RenderTargetBitmap((int)g.ActualWidth, (int)g.ActualHeight, 96, 96, PixelFormats.Pbgra32); b.Render(g); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var f = File.Create(Path.Combine(dir, name + ".png"))) p.Save(f);
+        Turn(); rows.ScrollIntoView(rows.Items[n]); Turn(); var on = Inside<Border>(rows.ItemContainerGenerator.ContainerFromIndex(n)).First(); var e = (ContextMenuEventArgs)Activator.CreateInstance(typeof(ContextMenuEventArgs), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, new object[] { on, true }, null); e.RoutedEvent = ContextMenuService.ContextMenuOpeningEvent; on.RaiseEvent(e); return rows.ContextMenu.Items.Cast<MenuItem>().ToList();
+    }
+    static void Choose(ListBox rows, int n, string what) { Menu(rows, n).Single(i => (string)i.Header == what).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Turn(); }
+    static void Shot(Window w, string dir, string name, double scale = 1)
+    {
+        if (dir == null) return; Turn(); Thread.Sleep(150); Turn(); var g = (FrameworkElement)w.Content; var b = new RenderTargetBitmap((int)(g.ActualWidth * scale), (int)(g.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32); b.Render(g); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var f = File.Create(Path.Combine(dir, name + ".png"))) p.Save(f);
     }
     static byte[] Crop(BitmapSource from, int x, int y, int w, int h) { var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(new CroppedBitmap(from, new Int32Rect(x, y, w, h)))); using (var m = new MemoryStream()) { p.Save(m); return m.ToArray(); } }
 
@@ -170,7 +177,7 @@ static class T
             for (var i = 0; i < names.Length; i++) { var n = names[i].Split(','); var r = new Row { Id = Row.NewId(), Title = n[0], Site = (Site)Enum.Parse(typeof(Site), n[1]), Seconds = int.Parse(n[2]), Made = 100 - i, Audio = i == 4, File = Path.Combine(lib.Folder, n[0] + ".mp4"), State = State.Saved }; File.WriteAllText(r.File, ""); old.Add(r); if (pictures != null && i < 6) lib.Keep(r.Id, Crop(pictures, 36, 122 + 80 * i, 92, 52)); }
             lib.Save(old);
         }
-        var d = New(e, "ui", out lib); lib.Settings["width"] = 900; lib.Settings["height"] = 640; lib.Settings["left"] = 3; lib.Settings["top"] = 4; string opened = null, shown = null; var main = new MainWindow(d, lib, new Engine(Path.Combine(root, "shipped"), Path.Combine(root, "fetched"))) { OpenFile = f => opened = f, ShowInFolder = f => shown = f }; var w = main.Window; w.Show(); Turn();
+        var d = New(e, "ui", out lib); lib.Settings["width"] = 900; lib.Settings["height"] = 640; lib.Settings["left"] = 3; lib.Settings["top"] = 4; string opened = null, shown = null; var main = new MainWindow(d, lib, new Engine(Path.Combine(root, "shipped"), Path.Combine(root, "fetched")), new Sharing(d, lib, Path.Combine(root, "ui"), new MyAppsSdk.CloudOptions { Server = "http://127.0.0.1:9", MyApps = Path.Combine(root, "test.exe") })) { OpenFile = f => opened = f, ShowInFolder = f => shown = f }; var w = main.Window; w.Show(); Turn();
         Is("the place is remembered", "3 4 900 640", Math.Round(w.Left) + " " + Math.Round(w.Top) + " " + w.Width + " " + w.Height); var rows = (ListBox)w.FindName("Rows"); var box = (TextBox)w.FindName("Address"); Is("the list", 7, rows.Items.Count); Shot(w, shots, "1-list");
         Is("no hints", 0, Inside<FrameworkElement>(w).Count(x => x.ToolTip != null)); Is("every button has a name", 0, Inside<ButtonBase>(w).Count(x => x.IsVisible && !(x is RepeatButton) && NameOf(x) == ""));
         Is("what a screen reader says", "How to fold a paper crane, TikTok, 1:04, On this PC", new ListBoxItemAutomationPeer(rows.Items[0], (SelectorAutomationPeer)UIElementAutomationPeer.CreatePeerForElement(rows)).GetName());
@@ -184,13 +191,24 @@ static class T
 
         box.Text = "https://example.com/video"; Turn(); Ok("no video link", ((TextBlock)w.FindName("Wrong")).IsVisible); e.Error = u => "Instagram sent an empty media response. Use --cookies"; box.Text = ""; box.Text = "https://instagram.com/p/C1"; Until("the sign-in is said plainly", () => Inside<TextBlock>(w).Any(t => t.IsVisible && t.Text == "Instagram wants a sign-in")); Shot(w, shots, "sign-in"); ((Button)w.FindName("Shut")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Turn(); e.Error = u => null;
 
+        // The menu of a line, and names that are not Latin
+        Info = u => "{\"title\":\"" + (u.EndsWith("ar") ? "\u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u062E\u0628\u0632: 100%" : "Cats \uD83D\uDE3A\uD83C\uDFFD?") + "\",\"duration\":45,\"formats\":[" + F("1", 1080, "avc1", "mp4a", 9) + "]}"; box.Text = "https://youtu.be/ar https://youtu.be/em"; Until("found both", () => Inside<CheckBox>(w).Count(b => b.IsVisible && b.IsEnabled) == 2); Press(w, "Download"); Until("saved both", () => d.Rows[0].State == State.Saved && d.Rows[1].State == State.Saved);
+        Is("an Arabic file name", "\u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u062E\u0628\u0632 100%.mp4", Path.GetFileName(d.Rows[0].File)); Is("one with emoji", "Cats \uD83D\uDE3A\uD83C\uDFFD.mp4", Path.GetFileName(d.Rows[1].File)); Shot(w, shots, "names"); Is("they are found again", 2, new Library(Path.Combine(root, "ui")).Load().Count(r => r.Id == d.Rows[0].Id || r.Id == d.Rows[1].Id));
+        Is("its menu", "Open | Show in folder | Delete here", All(Menu(rows, 0).Select(i => i.Header))); Choose(rows, 0, "Open"); Is("Open", d.Rows[0].File, opened); Choose(rows, 1, "Show in folder"); Is("Show in folder", d.Rows[1].File, shown); foreach (var n in new[] { 1, 0 }) { var f = d.Rows[n].File; Choose(rows, n, "Delete here"); Ok("Delete here", !File.Exists(f)); } Info = usual;
+
+        // Maximized, and a screen at 150 %
+        Press(w, "Maximize"); var body = (FrameworkElement)w.FindName("Root"); var dpi = VisualTreeHelper.GetDpi(w).DpiScaleX; Point p1 = body.PointToScreen(new Point(0, 0)), p2 = body.PointToScreen(new Point(body.ActualWidth, body.ActualHeight)); Rect seen = new Rect(p1.X / dpi, p1.Y / dpi, (p2.X - p1.X) / dpi, (p2.Y - p1.Y) / dpi), screen = SystemParameters.WorkArea;
+        Ok("maximized it fills the screen and nothing is cut off: " + seen + " of " + screen, Math.Abs(seen.Left - screen.Left) + Math.Abs(seen.Top - screen.Top) + Math.Abs(seen.Right - screen.Right) + Math.Abs(seen.Bottom - screen.Bottom) < 3); Shot(w, shots, "maximized"); Press(w, "Restore"); Is("and back", "900 640", w.Width + " " + w.Height);
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle; var to = System.Runtime.InteropServices.Marshal.AllocHGlobal(16); System.Runtime.InteropServices.Marshal.Copy(new[] { 0, 0, 1350, 960 }, 0, to, 4); SendMessage(hwnd, 0x2E0, new IntPtr(144 << 16 | 144), to); Turn();
+        Is("150 %", 1.5, VisualTreeHelper.GetDpi(w).DpiScaleX); Is("the same layout, larger", "900 640", Math.Round(w.ActualWidth) + " " + Math.Round(w.ActualHeight)); Shot(w, shots, "150", 1.5); System.Runtime.InteropServices.Marshal.Copy(new[] { 0, 0, (int)(900 * dpi), (int)(640 * dpi) }, 0, to, 4); SendMessage(hwnd, 0x2E0, new IntPtr((int)(96 * dpi) << 16 | (int)(96 * dpi)), to); Turn();
+
         // The third picture: running, failed, running
         e.Hold = true; Info = u => u.EndsWith("rope") ? "{\"title\":\"Tying a bowline knot\",\"duration\":45,\"thumbnail\":\"https://p/rope\",\"formats\":[" + F("1", 1080, "avc1", "mp4a", 9) + "]}" : three; foreach (var r in d.Rows.Where(r => r.Title.StartsWith("Building")).ToList()) d.DeleteHere(r);
         e.Pictures = u => pictures == null ? null : u == "https://p/fire" ? Crop(pictures, 1024, 124, 144, 81) : Crop(pictures, 1996, 202, 92, 52); box.Text = "https://instagram.com/p/rope"; Until("found 2", () => ((Button)w.FindName("Go")).IsVisible); Thread.Sleep(100); Turn(); e.Error = u => "HTTP Error 403"; Press(w, "Download"); Until("failed", () => d.Rows[0].State == State.Failed); e.Error = u => null;
         box.Text = "https://youtu.be/fire"; Until("found 3", () => ((Button)w.FindName("Go")).IsVisible); Thread.Sleep(100); Turn(); Press(w, "Download"); Until("runs", () => d.Rows[0].Done == .64); Shot(w, shots, "3-running"); Until("Cancel is there", () => Button(w, "Cancel") != null); Press(w, "Cancel"); Ok("cancelled", d.Rows[0].State == State.Failed);
 
         Press(w, "Settings"); Shot(w, shots, "settings"); Ok("settings", Button(w, "Change folder").IsVisible && Button(w, "Update site support").IsVisible); Press(w, "Back"); Theme.Force = false; Theme.Apply(app.Resources); Shot(w, shots, "light"); Key(w, System.Windows.Input.Key.Escape);
-        foreach (var r in d.Rows.ToList()) if (r.State == State.Failed) d.Remove(r); else d.DeleteHere(r); Turn(); Ok("empty", ((UIElement)w.FindName("Empty")).IsVisible); Shot(w, shots, "empty"); main.Remember(); w.Close();
+        foreach (var r in d.Rows.ToList()) if (r.State == State.Failed) d.Remove(r); else d.DeleteHere(r); Turn(); Ok("empty", ((UIElement)w.FindName("Welcome")).IsVisible && Button(w, "Sign in with My Apps") != null); Theme.Force = true; Theme.Apply(app.Resources); Shot(w, shots, "4-empty"); main.Remember(); w.Close();
     }
 
     delegate bool Each(IntPtr h, IntPtr x);

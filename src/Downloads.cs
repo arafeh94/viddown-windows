@@ -36,8 +36,10 @@ namespace VidDown
         public readonly ObservableCollection<Row> Rows = new ObservableCollection<Row>();
         /// <summary>The session that something new is known about.</summary>
         public event Action<Session> Looked = delegate { };
-        /// <summary>After the last download of the queue has ended.</summary>
-        public event Action Idle = delegate { };
+        /// <summary>A video from a site is saved now.</summary>
+        public event Action<Row> Finished = delegate { };
+        /// <summary>Its file was deleted here.</summary>
+        public event Action<Row> Left = delegate { };
         public bool Busy { get { return Rows.Any(r => r.Busy); } }
         /// <summary>Where a deleted video goes.</summary>
         public Action<string> Delete = f => Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
@@ -94,17 +96,16 @@ namespace VidDown
         /// <summary>Puts what was chosen into the list and downloads it.</summary>
         public void Start(Session s)
         {
-            var at = 0; var now = Now(); foreach (var p in s.Chosen) // each a moment older than the one above it: the order stays
+            var at = 0; var now = Words.Now(); foreach (var p in s.Chosen) // each a moment older than the one above it: the order stays
             {
                 var r = new Row { Id = Row.NewId(), Url = p.Link.Url, Site = p.Link.Site, Title = p.Video.Title, Seconds = p.Video.Seconds, Audio = s.Audio, Video = p.Video, Tier = s.Tier, Thumb = p.Video.Jpeg, Made = now - at };
                 Rows.Insert(at++, r); Queue(r);
             }
         }
-        static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
 
         public void Retry(Row r) { if (r.State == State.Failed) Queue(r); }
-        /// <summary>Stops it and takes it off the list.</summary>
-        public void Cancel(Row r) { if (!r.Busy) return; r.Job.Cancel(); Rows.Remove(r); Rest(); }
+        /// <summary>Stops it and takes it off the list. One that another device shares stays there.</summary>
+        public void Cancel(Row r) { if (!r.Busy) return; if (r.Cloud != null) { r.Stop.Cancel(); r.State = State.Away; } else { r.Job.Cancel(); Rows.Remove(r); } }
         /// <summary>Takes a failed one off the list.</summary>
         public void Remove(Row r) { if (r.State == State.Failed) Rows.Remove(r); }
         public void DeleteHere(Row r)
@@ -112,18 +113,19 @@ namespace VidDown
             if (r.State != State.Saved) return;
             try { if (File.Exists(r.File)) Delete(r.File); }
             catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException || e is OperationCanceledException)) throw; Log.Write(e); r.Note = "It is open somewhere"; return; }
-            Rows.Remove(r); library.Drop(r.Id); Save();
+            Gone(r); Save();
         }
+        /// <summary>What is shared can be downloaded again, so its line stays.</summary>
+        void Gone(Row r) { Left(r); r.File = null; if (r.Cloud != null) r.State = State.Away; else { Rows.Remove(r); library.Drop(r.Id); } }
         /// <summary>Takes away what was deleted in the folder.</summary>
-        public void Refresh() { var gone = Rows.Where(r => r.State == State.Saved && !File.Exists(r.File) && Directory.Exists(Path.GetDirectoryName(r.File))).ToList(); foreach (var r in gone) { Rows.Remove(r); library.Drop(r.Id); } if (gone.Count > 0) Save(); }
+        public void Refresh() { var gone = Rows.Where(r => r.State == State.Saved && !File.Exists(r.File) && Directory.Exists(Path.GetDirectoryName(r.File))).ToList(); foreach (var r in gone) Gone(r); if (gone.Count > 0) Save(); }
         void Save() { library.Save(Rows); }
-        void Rest() { if (!Busy) Idle(); }
 
         void Queue(Row r)
         {
             var job = r.Job = new Job(); r.Problem = null; r.Done = 0; r.State = State.Waiting; var v = r.Video; var audio = r.Audio; var tier = r.Tier; var choice = v.At(tier, audio); var folder = library.Folder;
             Action<Action> say = a => post(() => { if (!job.Cancelled) a(); });
-            Action<Problem> fail = why => say(() => { r.Problem = why; r.State = State.Failed; Rest(); });
+            Action<Problem> fail = why => say(() => { r.Problem = why; r.State = State.Failed; });
             loads.Add(() =>
             {
                 if (job.Cancelled) return; string dir = null; say(() => r.State = State.Running);
@@ -153,7 +155,7 @@ namespace VidDown
                     post(() =>
                     {
                         if (job.Cancelled) { try { File.Delete(saved); } catch (IOException e) { Log.Write(e); } library.Drop(r.Id); return; } // cancelled at the last moment
-                        r.File = saved; r.Size = size; r.Type = Type(saved); r.Done = 1; r.State = State.Saved; r.Video = null; Save(); Rest();
+                        r.File = saved; r.Size = size; r.Type = Type(saved); r.Done = 1; r.State = State.Saved; r.Video = null; Save(); Finished(r);
                     });
                 }
                 catch (Exception e) { Log.Write(e); fail(Problem.Of(e)); }

@@ -143,6 +143,11 @@ namespace VidDown
         public static string Clock(int s) { return s >= 3600 ? string.Format(C, "{0}:{1:00}:{2:00}", s / 3600, s / 60 % 60, s % 60) : string.Format(C, "{0}:{1:00}", s / 60, s % 60); }
         public static string Size(long b) { return b >= 1000000000 ? (b / 1e9).ToString("0.0", C) + " GB" : b >= 1000000 ? Math.Floor(b / 1e6 + .5).ToString(C) + " MB" : Math.Max(b / 1e6, .1).ToString("0.0", C) + " MB"; }
 
+        /// <summary>Milliseconds since 1970, UTC. The tests can go into the future.</summary>
+        public static Func<long> Now = () => (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
+        /// <summary>To the nearest day, so a new one says 7.</summary>
+        public static string Left(long ms) { var days = (int)Math.Round(ms / 86400000.0, MidpointRounding.AwayFromZero); return ms < 86400000 ? "less than a day left" : days == 1 ? "1 day left" : days + " days left"; }
+
         /// <summary>One line, without characters that are not seen or that turn the reading direction around.</summary>
         public static string Line(string s)
         {

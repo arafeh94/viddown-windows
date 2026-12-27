@@ -9,4 +9,6 @@ FFmpeg 9.1 (ffmpeg.exe): GPL 3, the "essentials" build by gyan.dev, with x264 an
 QuickJS-NG 0.19.0 (qjs.exe): MIT
   github.com/quickjs-ng/quickjs
 
+Inside VidDown.exe: My Apps SDK, MIT, github.com/arafeh94/myapps-sdk
+
 Settings, Update can fetch a newer yt-dlp from its release page. It is checked against the checksum published there.
