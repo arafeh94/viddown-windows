@@ -1,0 +1,12 @@
+VidDown is free software under the GNU General Public License, version 3 (the file LICENSE). It comes with no warranty.
+
+VidDown starts these programs, which are packed with it in the folder "engine". They are the unchanged files of their release pages.
+
+yt-dlp 2026.12.12 (yt-dlp-2026.12.12.exe): Unlicense. The Windows program also holds parts under the GPL 3 or later, so as a whole it is under the GPL 3 or later.
+  github.com/yt-dlp/yt-dlp, licences of its parts: github.com/yt-dlp/yt-dlp/blob/2026.12.12/THIRD_PARTY_LICENSES.txt
+FFmpeg 9.1 (ffmpeg.exe): GPL 3, the "essentials" build by gyan.dev, with x264 and x265 (GPL 2 or later)
+  source: ffmpeg.org/releases/ffmpeg-9.1.tar.xz, build: github.com/GyanD/codexffmpeg/releases/tag/9.1
+QuickJS-NG 0.19.0 (qjs.exe): MIT
+  github.com/quickjs-ng/quickjs
+
+Settings, Update can fetch a newer yt-dlp from its release page. It is checked against the checksum published there.
