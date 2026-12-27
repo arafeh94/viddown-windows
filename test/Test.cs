@@ -25,8 +25,11 @@ using VidDown;
 sealed class Pretend : IEngine
 {
     public readonly List<string> Asked = new List<string>(); public int Now, Most; public volatile bool Hold; public Func<string, string> Error = l => null; public Func<string, byte[]> Pictures = u => null; public double At = .5; public byte[] Content = Encoding.ASCII.GetBytes("video");
+    /// <summary>The real one, when a test wants it.</summary>
+    public IEngine Real;
     public Output Run(IEnumerable<string> options, string link, Job job, string dir, Action<string> onLine)
     {
+        if (Real != null) return Real.Run(options, link, job, dir, onLine);
         var o = options.ToList(); var info = o.IndexOf("--load-info-json"); var url = link ?? File.ReadAllText(o[info + 1]); lock (Asked) Asked.Add(string.Join(" ", o) + " -- " + url);
         var e = Error(url); if (e != null) return new Output { Exit = 1, Text = "", Error = "ERROR: " + e }; if (o.Contains("-J")) return new Output { Exit = 0, Text = T.Info(url), Error = "" };
         lock (Asked) Most = Math.Max(Most, ++Now); try
@@ -36,7 +39,7 @@ sealed class Pretend : IEngine
         }
         finally { lock (Asked) Now--; }
     }
-    public byte[] Picture(string url, Job job, string dir) { return Pictures(url); }
+    public byte[] Picture(string url, Job job, string dir) { return Real != null ? Real.Picture(url, job, dir) : Pictures(url); }
 }
 
 static partial class T
@@ -56,7 +59,7 @@ static partial class T
     static int Main(string[] a)
     {
         root = a[1]; ui = Dispatcher.CurrentDispatcher; var log = a[2]; Log.File = Path.Combine(root, "log.txt");
-        try { switch (a[0]) { case "unit": Rules(); Sizes(); Names(); Updates(); Queue(); break; case "ui": Ui(a.Length > 3 ? a[3] : null, a.Length > 4 ? a[4] : null); break; case "start": Start(a[3]); break; case "share": Share(a[3], a[4], a[5], a.Length > 6 ? a[6] : null, a.Length > 7 ? a[7] : null); break; case "real": Real(a[3], a.Skip(4).ToArray(), log); break; } File.AppendAllText(log, a[0] + ": " + passed + " checks passed\n"); return 0; }
+        try { switch (a[0]) { case "unit": Rules(); Sizes(); Names(); Updates(); Queue(); break; case "ui": Ui(a.Length > 3 ? a[3] : null, a.Length > 4 ? a[4] : null); break; case "start": Start(a[3]); break; case "drive": Drive(a[3], a[4], a[5], int.Parse(a[6]), a[7]); break; case "share": Share(a[3], a[4], a[5], a.Length > 6 ? a[6] : null, a.Length > 7 ? a[7] : null); break; case "real": Real(a[3], a.Skip(4).ToArray(), log); break; } File.AppendAllText(log, a[0] + ": " + passed + " checks passed\n"); return 0; }
         catch (Exception e) { File.AppendAllText(log, a[0] + " FAILED: " + e + "\n"); return 1; }
     }
 

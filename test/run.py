@@ -5,11 +5,12 @@
 Everything happens in a temporary folder. Windows open on a desktop of their own, which nobody sees and which has neither mouse nor keyboard; the test of the window has its own
 clipboard too. The installed VidDown and its data are not touched. --real downloads from the real sites and deletes the files again. --share tests the list of all devices with the server of My Apps
 (github.com/arafeh94/myapps, cloud/ with its packages, Node and mysqld), started here with an empty database.
+--share folder --drive port opens one VidDown for that server, already running (--at server control, when not at its usual ports), and does what http://127.0.0.1:<port>/ is asked: test/Drive.cs.
 """
 import argparse, ctypes, json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
-o = argparse.ArgumentParser(); o.add_argument("--shots", type=Path); o.add_argument("--design", type=Path); o.add_argument("--real", nargs="+"); o.add_argument("--share", type=Path); o = o.parse_args()
+o = argparse.ArgumentParser(); o.add_argument("--shots", type=Path); o.add_argument("--design", type=Path); o.add_argument("--real", nargs="+"); o.add_argument("--share", type=Path); o.add_argument("--drive", type=int); o.add_argument("--at", nargs=2, default=["http://127.0.0.1:8098", "http://127.0.0.1:8097"]); o = o.parse_args()
 HERE = Path(__file__).resolve().parent; APP = HERE.parent / "dist/VidDown"; FW = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
 server = None; work = Path(tempfile.mkdtemp(prefix="viddown-test-")); code = 1
 
@@ -34,14 +35,15 @@ def apart(args, seconds, station=True):
 try:
     shutil.copy(APP / "VidDown.exe", work); out = work / "out.txt"
     refs = [f"-r:{FW}/WPF/{x}.dll" for x in ("PresentationCore", "PresentationFramework", "WindowsBase", "UIAutomationProvider", "UIAutomationTypes")] + [f"-r:{FW}/System.Xaml.dll", f"-r:{work}/VidDown.exe"]
-    subprocess.run([FW / "csc.exe", "-nologo", "-codepage:65001", "-langversion:5", f"-win32manifest:{HERE.parent}/src/app.manifest", f"-out:{work}/test.exe", *refs, HERE / "Test.cs", HERE / "Share.cs"], check=True)
+    subprocess.run([FW / "csc.exe", "-nologo", "-codepage:65001", "-langversion:5", f"-win32manifest:{HERE.parent}/src/app.manifest", f"-out:{work}/test.exe", *refs, HERE / "Test.cs", HERE / "Share.cs", HERE / "Drive.cs"], check=True)
     if o.shots: o.shots.mkdir(parents=True, exist_ok=True)
     runs = [["real", work, out, APP / "engine", *o.real]] if o.real else [["unit", work, out], ["start", work, out, APP / "VidDown.exe"], ["ui", work, out, *([o.shots.resolve()] if o.shots else []), *([o.design.resolve()] if o.shots and o.design else [])]]
     if o.share: # the real server on this PC, with a stand-in for My Apps: docs/files.md of the My Apps project, section 6
         subprocess.run([sys.executable, o.share / "cloud/test/stand-in/build.py", work / "stand-in"], check=True, stdout=subprocess.DEVNULL)
-        server = subprocess.Popen(["node", o.share / "cloud/test/files-server.js"], stdout=subprocess.PIPE, text=True, env={**os.environ, "PORTS": "0,0"}); at = json.loads(server.stdout.readline() or sys.exit("The server did not start"))
-        runs = [["share", work, out, at["server"], at["control"], work / "stand-in/MyApps.exe", *([o.shots.resolve()] if o.shots else []), *([o.design.resolve()] if o.shots and o.design else [])]]
-    code = max(apart([work / "test.exe", *r], 900 if o.real or o.share else 120, r[0] != "start") for r in runs)
+        if o.drive: at = dict(zip(("server", "control"), o.at)); print(f"VidDown listens at http://127.0.0.1:{o.drive}/ (test/Drive.cs)", flush=True)
+        else: server = subprocess.Popen(["node", o.share / "cloud/test/files-server.js"], stdout=subprocess.PIPE, text=True, env={**os.environ, "PORTS": "0,0"}); at = json.loads(server.stdout.readline() or sys.exit("The server did not start"))
+        runs = [["drive", work, out, at["server"], at["control"], work / "stand-in/MyApps.exe", str(o.drive), APP / "engine"]] if o.drive else [["share", work, out, at["server"], at["control"], work / "stand-in/MyApps.exe", *([o.shots.resolve()] if o.shots else []), *([o.design.resolve()] if o.shots and o.design else [])]]
+    code = max(apart([work / "test.exe", *r], 4 * 3600 if o.drive else 900 if o.real or o.share else 120, r[0] != "start") for r in runs)
     print(out.read_text(encoding="utf-8") if out.exists() else "The test did not start")
     if (code or o.real or o.share) and (work / "log.txt").exists(): print((work / "log.txt").read_text(encoding="utf-8")[-4000:])
 finally:

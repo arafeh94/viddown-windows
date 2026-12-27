@@ -396,7 +396,7 @@ namespace MyAppsSdk
                     {
                         var said = Try(g, "POST", "/v1/files/" + id + "/get", new Dictionary<string, object>()); var size = FileFrom(said["file"], null).Size;
                         if (to.Length > size) Here(delegate { to.SetLength(0); return 0; });
-                        if (to.Length == size) { Here(delegate { to.Flush(true); return 0; }); break; }
+                        if (to.Length == size) { Here(delegate { to.Flush(true); return 0; }); g.Moved(size, size, progress); break; }
                         var before = to.Length; try { GetRest(g, id, (string)said["ticket"], to, size, progress); } catch (Exception e) { if (to.Length > before) g.Tries = 0; Rest(g, e); }
                     }
                 Here(delegate { if (File.Exists(path)) File.Replace(part, path, null); else File.Move(part, path); return 0; }); return true;
@@ -431,11 +431,15 @@ namespace MyAppsSdk
         Task<T> Move<T>(string id, CancellationToken cancel, Func<Going, T> work)
         {
             if (id == null || !FileId.IsMatch(id)) throw new ArgumentException("An id has 32 hex digits");
-            return Task.Run(delegate
+            var end = new TaskCompletionSource<T>(); lock (moving) if (!moving.Add(id)) { end.SetException(new CloudException("This file is on its way already.", "going")); return end.Task; }
+            Task.Run(delegate
             {
-                var g = Begin(cancel); lock (moving) if (!moving.Add(id)) throw new CloudException("This file is on its way already.", "going");
-                try { return work(g); } finally { lock (moving) moving.Remove(id); }
-            }, cancel);
+                var said = default(T); Exception problem = null;
+                try { cancel.ThrowIfCancellationRequested(); said = work(Begin(cancel)); } catch (Exception e) { problem = e; }
+                lock (moving) moving.Remove(id); // before anybody hears that it ended, so it can be started again at once
+                if (problem == null) end.SetResult(said); else if (problem is OperationCanceledException) end.SetCanceled(); else end.SetException(problem);
+            });
+            return end.Task;
         }
 
         static CloudFile FileFrom(object said, IList<string> removed)
