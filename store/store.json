@@ -1,0 +1,15 @@
+{
+  "package": "com.arafeh.downloader",
+  "name": "VidDown",
+  "tagline": "Save videos from their links",
+  "description": "Paste the link of a video from YouTube, TikTok or Instagram and save it on your PC, as a video or only its sound. Free software under the GPL 3.",
+  "category": "Tools",
+  "color": "#372651",
+  "windows": {
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1",
+    "folder": "dist/VidDown",
+    "install": "folder",
+    "path": "VidDown/VidDown.exe",
+    "minOs": 18362
+  }
+}
